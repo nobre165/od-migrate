@@ -25,6 +25,15 @@ All notable changes to this project are documented here. Format follows
   their arguments. A missing `--source` value or an unknown option now gives
   a clear error plus usage instead of a shell "unbound variable" crash.
 
+### Fixed
+- An empty path or size argument (typically an unset variable, e.g.
+  `plan "$SRC" 50G` / `plan $Src 50G` with the variable not set) was
+  resolved as the current directory, so `plan` silently scanned wherever
+  you were. Both scripts now stop with `<source-dir> is empty - is the
+  variable you passed set?` (same for `<batch-size>`, `<plan-dir>`,
+  `<dest-dir>`, `<batch-file>` and an empty `--source` / `-Source`).
+  `od-migrate.sh plan` also rejects extra arguments, like the .ps1 does.
+
 ## [1.0.0] - 2026-11-05
 
 ### Added

@@ -26,6 +26,18 @@ BeforeAll {
         [pscustomobject]@{ Code = $LASTEXITCODE; Output = ($out -join "`n") }
     }
 
+    # Run the script in-process in a child shell, the way a user types
+    # ".\od-migrate.ps1 plan $Src ..." at the prompt. Needed to pass unset
+    # variables: Windows PowerShell 5.1 drops empty arguments to a native
+    # command, so Invoke-Od cannot send them.
+    function Invoke-OdInProcess([string]$argText) {
+        $ErrorActionPreference = 'Continue'
+        $quoted = "'" + $Ps1.Replace("'", "''") + "'"
+        $cmd = "Remove-Variable Unset -ErrorAction SilentlyContinue; & $quoted $argText; exit `$LASTEXITCODE"
+        $out = & $PsExe -NoProfile -ExecutionPolicy Bypass -Command $cmd 2>&1 | ForEach-Object { "$_" }
+        [pscustomobject]@{ Code = $LASTEXITCODE; Output = ($out -join "`n") }
+    }
+
     function Write-RandomFile([string]$path, [int]$bytes) {
         $buf = New-Object byte[] $bytes
         (New-Object Random).NextBytes($buf)
@@ -201,6 +213,27 @@ Describe 'od-migrate.ps1 command line' {
         $r = Invoke-Od plan $TestDrive 1G -Source $TestDrive
         $r.Code | Should -Be 1
         $r.Output | Should -Match '-Source is only valid'
+    }
+
+    It 'an unset variable as <What> is rejected, not taken as the current dir' -ForEach @(
+        @{ What = 'source-dir'; ArgText = 'plan $Unset 1G plan-x' }
+        @{ What = 'batch-size'; ArgText = 'plan . $Unset plan-x' }
+        @{ What = 'plan-dir';   ArgText = 'plan . 1G $Unset' }
+        @{ What = 'dest-dir';   ArgText = 'mkdirs . $Unset' }
+        @{ What = 'batch-file'; ArgText = 'copy $Unset dst-x' }
+        @{ What = 'dest-dir';   ArgText = 'status $Unset' }
+    ) {
+        Push-Location $TestDrive
+        try { $r = Invoke-OdInProcess $ArgText } finally { Pop-Location }
+        $r.Code | Should -Be 1
+        $r.Output | Should -Match ([regex]::Escape("<$What> is empty"))
+        Test-Path -LiteralPath (Join-Path $TestDrive 'plan-x') | Should -BeFalse
+    }
+
+    It 'an unset variable after -Source is rejected' {
+        $r = Invoke-OdInProcess 'verify batch-x dst-x -Source $Unset'
+        $r.Code | Should -Be 1
+        $r.Output | Should -Match '-Source is empty'
     }
 
     It 'plan rejects unparsable size' {

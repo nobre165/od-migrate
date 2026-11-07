@@ -52,6 +52,8 @@ $ErrorActionPreference = 'Stop'
 
 $VERSION = '1.0.0'
 $SCRIPT = Split-Path -Leaf $PSCommandPath
+# Which parameters were actually passed (an empty string still counts).
+$BoundArgs = $PSBoundParameters
 
 trap {
     [Console]::Error.WriteLine("${SCRIPT}: error: " + $_.Exception.Message)
@@ -571,9 +573,18 @@ function Invoke-Status([string]$destArg) {
 # Lets the unit tests call the pure helpers directly.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
-function Assert-ArgCount([int]$min, [int]$max) {
-    $given = @($Arg1, $Arg2, $Arg3 | Where-Object { $_ }).Count
-    if ($given -lt $min -or $given -gt $max) { Show-Usage 1 }
+# Check the positional arguments of a subcommand: count first (usage on
+# mismatch), then that none of the given ones is empty. An unset variable
+# ("plan $Src 1G" with $Src unset) binds as an empty string, and an empty
+# path would silently resolve to the current directory.
+function Assert-ArgList([string[]]$required, [string[]]$optional = @()) {
+    $labels = @($required) + @($optional)
+    $values = @($Arg1, $Arg2, $Arg3)
+    $given = @('Arg1', 'Arg2', 'Arg3' | Where-Object { $BoundArgs.ContainsKey($_) }).Count
+    if ($given -lt $required.Count -or $given -gt $labels.Count) { Show-Usage 1 }
+    for ($i = 0; $i -lt $given; $i++) {
+        if (-not $values[$i]) { Exit-WithError "<$($labels[$i])> is empty - is the variable you passed set?" }
+    }
 }
 
 if ($Help -or $Command -in @('help', '-h', '--help', '/?')) { Show-Usage 0 }
@@ -582,13 +593,17 @@ if ($Source -and $Command -notin @('copy', 'verify')) {
     Exit-WithError "-Source is only valid for copy and verify"
 }
 
+if ($BoundArgs.ContainsKey('Source') -and -not $Source) {
+    Exit-WithError "-Source is empty - is the variable you passed set?"
+}
+
 switch ($Command) {
-    'plan'   { Assert-ArgCount 2 3; Invoke-Plan $Arg1 $Arg2 $Arg3 }
-    'mkdirs' { Assert-ArgCount 2 2; Invoke-TreeCopy $Arg1 $Arg2 }
-    'copy'   { Assert-ArgCount 2 2; Invoke-Copy $Arg1 $Arg2 $Source }
-    'verify' { Assert-ArgCount 2 2; Invoke-Verify $Arg1 $Arg2 $Source }
-    'free'   { Assert-ArgCount 1 1; Invoke-Free $Arg1 }
-    'status' { Assert-ArgCount 1 1; Invoke-Status $Arg1 }
+    'plan'   { Assert-ArgList 'source-dir', 'batch-size' 'plan-dir'; Invoke-Plan $Arg1 $Arg2 $Arg3 }
+    'mkdirs' { Assert-ArgList 'source-dir', 'dest-dir'; Invoke-TreeCopy $Arg1 $Arg2 }
+    'copy'   { Assert-ArgList 'batch-file', 'dest-dir'; Invoke-Copy $Arg1 $Arg2 $Source }
+    'verify' { Assert-ArgList 'batch-file', 'dest-dir'; Invoke-Verify $Arg1 $Arg2 $Source }
+    'free'   { Assert-ArgList 'dest-dir'; Invoke-Free $Arg1 }
+    'status' { Assert-ArgList 'dest-dir'; Invoke-Status $Arg1 }
     default  { Exit-WithError "unknown subcommand: $Command (try -Help)" }
 }
 exit 0

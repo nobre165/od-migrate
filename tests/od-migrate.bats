@@ -44,6 +44,37 @@ teardown() { rm -rf "$TMP"; }
     [[ "$stderr" == *"Usage:"* ]]
 }
 
+@test "empty path or size arguments are rejected (unset variable)" {
+    # "$SRC" with SRC unset arrives as ""; it must not mean the current dir
+    run "$SCRIPT" plan "" 4M "$PLAN"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"<source-dir> is empty"* ]]
+    [ ! -e "$PLAN" ]
+    run "$SCRIPT" plan "$SRC" "" "$PLAN"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"<batch-size> is empty"* ]]
+    run "$SCRIPT" plan "$SRC" 4M ""
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"<plan-dir> is empty"* ]]
+    run "$SCRIPT" mkdirs "$SRC" ""
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"<dest-dir> is empty"* ]]
+    "$SCRIPT" plan "$SRC" 1T "$PLAN"
+    run "$SCRIPT" copy "$PLAN/batch-0001.txt" ""
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"<dest-dir> is empty"* ]]
+    run "$SCRIPT" copy "" "$DST"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"<batch-file> is empty"* ]]
+    run "$SCRIPT" verify "$PLAN/batch-0001.txt" "$DST" --source ""
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"<--source> is empty"* ]]
+    run "$SCRIPT" status ""
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"<dest-dir> is empty"* ]]
+    [ -z "$(ls -A "$DST")" ]
+}
+
 @test "unknown subcommand fails" {
     run "$SCRIPT" bogus
     [ "$status" -eq 1 ]

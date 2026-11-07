@@ -113,6 +113,16 @@ info() { printf '%s: %s\n' "$SCRIPT" "$*" >&2; }
 
 need() { command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"; }
 
+# nonempty <label> <value> [<label> <value> ...]
+# An unset variable ("$SRC") arrives as "", and readlink -f "" resolves to
+# the current directory, so an empty path would silently mean ".".
+nonempty() {
+    while [[ $# -ge 2 ]]; do
+        [[ -n "$2" ]] || die "<$1> is empty - is the variable you passed set?"
+        shift 2
+    done
+}
+
 # Print help. usage 0 -> stdout (explicit --help); usage N>0 -> stderr (misuse).
 usage() {
     local rc="${1:-0}"
@@ -218,7 +228,9 @@ check_name() {
 # ------------------------------------------------------------------- plan ---
 
 cmd_plan() {
-    [[ $# -ge 2 ]] || usage 1
+    [[ $# -ge 2 && $# -le 3 ]] || usage 1
+    nonempty source-dir "$1" batch-size "$2"
+    if [[ $# -eq 3 ]]; then nonempty plan-dir "$3"; fi
     need find; need sort; need numfmt
     local src; src="$(abspath "$1")"
     [[ -d "$src" ]] || die "source dir does not exist: $src"
@@ -309,6 +321,7 @@ cmd_plan() {
 
 cmd_mkdirs() {
     [[ $# -eq 2 ]] || usage 1
+    nonempty source-dir "$1" dest-dir "$2"
     need rsync
     local src; src="$(abspath "$1")"
     local dest; dest="$(abspath "$2")"
@@ -324,7 +337,7 @@ parse_batch_args() {
     need getopt
     # Options may appear before, between or after the positionals
     # (getopt permutes them); "--" ends options.
-    local parsed src_override=""
+    local parsed src_override="" src_given=0
     if ! parsed="$(getopt --options "" --longoptions "source:" \
                           --name "$SCRIPT" -- "$@")"; then
         usage 1   # getopt already printed the reason on stderr
@@ -333,12 +346,14 @@ parse_batch_args() {
     eval set -- "$parsed"
     while true; do
         case "$1" in
-            --source) src_override="$2"; shift 2 ;;
+            --source) src_override="$2"; src_given=1; shift 2 ;;
             --)       shift; break ;;
             *)        die "internal argument parsing error at: $1" ;;
         esac
     done
     [[ $# -eq 2 ]] || usage 1
+    nonempty batch-file "$1" dest-dir "$2"
+    if (( src_given )); then nonempty --source "$src_override"; fi
     BATCH="$(abspath "$1")"; DEST="$(abspath "$2")"
     [[ -f "$BATCH" ]] || die "batch file not found: $BATCH"
     resolve_source "$BATCH" "$src_override"
@@ -386,6 +401,7 @@ cmd_verify() {
 
 cmd_free() {
     [[ $# -eq 1 ]] || usage 1
+    nonempty dest-dir "$1"
     need powershell.exe
     local dest; dest="$(abspath "$1")"
     local wdest; wdest="$(win_path "$dest")"
@@ -397,6 +413,7 @@ cmd_free() {
 
 cmd_status() {
     [[ $# -eq 1 ]] || usage 1
+    nonempty dest-dir "$1"
     need powershell.exe
     local dest; dest="$(abspath "$1")"
     local wdest; wdest="$(win_path "$dest")"
